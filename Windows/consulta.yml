@@ -1,1 +1,34 @@
-prueba
+- name: Ejecutar comandos en SQL Server
+  hosts: all  # Or replace with your specific inventory group
+  gather_facts: false
+
+  vars:
+    db_user: "{{ lookup('ansible.builtin.env', 'DB_USER') }}"
+    db_password: "{{ lookup('ansible.builtin.env', 'DB_PASSWORD') }}"
+    db_name: "metricas"
+    sql_query: |
+      SELECT @@VERSION;
+
+  tasks:
+    - name: Mostrar host SQL seleccionado
+      ansible.builtin.debug:
+        msg: "Host SQL: {{ ansible_host }}:{{ db_port | default('1433') }}"
+
+    - name: Ejecutar consulta desde SQLCMD en el EE
+      ansible.builtin.command:
+        cmd: >-
+          /usr/local/bin/sqlcmd
+          -S {{ ansible_host }},{{ db_port | default('1433') }}
+          -d {{ db_name | quote }}
+          -U {{ db_user | quote }}
+          -P {{ db_password | quote }}
+          -C
+        stdin: "{{ sql_query }}\nGO"
+      delegate_to: localhost
+      register: consulta
+      changed_when: false
+      no_log: true
+
+    - name: Mostrar resultado
+      ansible.builtin.debug:
+        var: consulta.stdout_lines
