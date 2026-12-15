@@ -1,0 +1,17 @@
+---
+- name: Restaurar grub.cfg original en RHEL 9
+  hosts: rhel9_nodes
+  become: true
+  tasks:
+    - name: Restaurar respaldo de grub.cfg
+      ansible.builtin.copy:
+        src: /var/backups/grub.cfg.orig
+        dest: /boot/grub2/grub.cfg
+        owner: root
+        group: root
+        mode: '0644'
+
+    - name: Pausa breve para evitar bucles por el evento de escritura
+      ansible.builtin.pause:
+        seconds: 5
+      delegate_to: localhost
