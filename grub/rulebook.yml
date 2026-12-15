@@ -1,0 +1,34 @@
+---
+- name: Monitor and remediate GRUB configuration changes
+  hosts: all
+  sources:
+    - ansible.eda.webhook:
+        host: 0.0.0.0
+        port: 5000
+
+  rules:
+    # Evento 1: grub.cfg principal (BIOS o enlace común)
+    - name: Detect change in core / BIOS grub.cfg
+      condition: event.payload.file_changed == "/boot/grub2/grub.cfg"
+      action:
+        run_job_template:
+          name: "Audit or Remediate Core GRUB"
+          organization: "Default"
+          job_args:
+            extra_vars:
+              target_host: "{{ event.payload.hostname }}"
+              grub_file: "{{ event.payload.file_changed }}"
+              boot_mode: "bios_or_unified"
+
+    # Evento 2: grub.cfg de EFI
+    - name: Detect change in EFI grub.cfg
+      condition: event.payload.file_changed == "/boot/efi/EFI/redhat/grub.cfg"
+      action:
+        run_job_template:
+          name: "Audit or Remediate EFI GRUB"
+          organization: "Default"
+          job_args:
+            extra_vars:
+              target_host: "{{ event.payload.hostname }}"
+              grub_file: "{{ event.payload.file_changed }}"
+              boot_mode: "uefi"
