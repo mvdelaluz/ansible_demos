@@ -1,0 +1,15 @@
+---
+- name: Vigilar cambios en grub.cfg
+  hosts: localhost
+  sources:
+    - name: vigilar_grub
+      ansible.eda.file_watch:
+        path: /boot/grub2
+        recursive: false
+
+  rules:
+    - name: Revertir modificacion de grub.cfg
+      condition: event.path is defined and event.path == "/boot/grub2/grub.cfg"
+      action:
+        run_playbook:
+          name: restore_grub.yml
