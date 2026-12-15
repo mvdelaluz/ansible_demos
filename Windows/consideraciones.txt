@@ -1,0 +1,17 @@
+Crear una Credential de tipo BD
+
+fields:
+  - id: db_user
+    type: string
+    label: Database User
+  - id: db_password
+    type: string
+    label: Database Password
+    secret: true
+required:
+  - db_user
+  - db_password
+
+  env:
+  DB_USER: '{{ db_user }}'
+  DB_PASSWORD: '{{ db_password }}'
