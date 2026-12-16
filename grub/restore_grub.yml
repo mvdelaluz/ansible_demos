@@ -1,11 +1,11 @@
 ---
 - name: Restaurar grub.cfg original en RHEL 9
-  hosts: rhel9_nodes
+  hosts: aws-rhel9
   become: true
   tasks:
     - name: Restaurar respaldo de grub.cfg
       ansible.builtin.copy:
-        src: /var/backups/grub.cfg.orig
+        src: /boot/grub2/grub.cfg.back
         dest: /boot/grub2/grub.cfg
         owner: root
         group: root
