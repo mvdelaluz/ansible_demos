@@ -12,4 +12,4 @@
       condition: event.path is defined and event.path == "/boot/grub2/grub.cfg"
       action:
         run_playbook:
-          name: restore_grub.yml
+          name: playbooks/restore_grub.yml
