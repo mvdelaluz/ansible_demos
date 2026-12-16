@@ -1,0 +1,15 @@
+- name: Vigilar GRUB via Webhook
+  hosts: all
+  sources:
+    - name: eda_webhook
+      ansible.eda.webhook:
+        host: 0.0.0.0
+        port: 5000
+
+  rules:
+    - name: Revertir si se modifico grub
+      condition: event.payload.file == "/boot/grub2/grub.cfg"
+      action:
+        run_job_template:
+          name: "Restore GRUB Job Template"
+          organization: "Default"
