@@ -1,0 +1,13 @@
+- name: Diagnostico file_watch
+  hosts: localhost
+  sources:
+    - name: vigilar_grub
+      ansible.eda.file_watch:
+        path: /boot/grub2
+        recursive: false
+
+  rules:
+    - name: Mostrar cualquier evento en /boot/grub2
+      condition: event.path is defined or event.src_path is defined
+      action:
+        debug:
