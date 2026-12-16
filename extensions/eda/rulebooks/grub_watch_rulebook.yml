@@ -1,0 +1,14 @@
+---
+- name: Vigilar cambios en grub.cfg
+  hosts: all
+  sources:
+    - ansible.eda.webhook:
+        host: 0.0.0.0
+        port: 5000
+  rules:
+    - name: Reaccionar a perdida de grub
+      condition: event.payload.event == "grub_missing"
+      action:
+        run_job_template: # Si estás en AAP
+          name: "Restaurar GRUB"
+          organization: "Default"
