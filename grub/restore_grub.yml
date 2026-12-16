@@ -1,6 +1,6 @@
 ---
 - name: Restaurar grub.cfg original en RHEL 9
-  hosts: aws-rhel9
+  hosts: "{{ target_host }}"
   become: true
   tasks:
     - name: Restaurar respaldo de grub.cfg
