@@ -1,0 +1,41 @@
+---
+- name: Remediar configuración de GRUB y actualizar AIDE
+  hosts: "{{ target_host | default('aws_rhel9') }}"
+  become: true
+
+  tasks:
+    - name: Regenerar configuración de GRUB2 en RHEL 9
+      ansible.builtin.command: grub2-mkconfig -o /boot/grub2/grub.cfg
+
+    - name: Verificar permisos de seguridad en /boot/grub2/grub.cfg
+      ansible.builtin.file:
+        path: /boot/grub2/grub.cfg
+        owner: root
+        group: root
+        mode: '0600'
+
+    - name: Verificar existencia de /boot/efi/EFI/redhat/grub.cfg
+      ansible.builtin.stat:
+        path: /boot/efi/EFI/redhat/grub.cfg
+      register: efi_grub
+
+    - name: Asegurar permisos estrictos en /boot/efi/EFI/redhat/grub.cfg
+      ansible.builtin.file:
+        path: /boot/efi/EFI/redhat/grub.cfg
+        owner: root
+        group: root
+        mode: '0700'
+      when: efi_grub.stat.exists
+
+    - name: Actualizar base de datos de AIDE tras la remediación
+      ansible.builtin.command: aide --update
+      register: aide_update
+      # aide --update devuelve exit code 1-7 si encontró diferencias al actualizar
+      failed_when: aide_update.rc > 7
+
+    - name: Reemplazar la base de datos activa de AIDE con la nueva
+      ansible.builtin.copy:
+        src: /var/lib/aide/aide.db.new.gz
+        dest: /var/lib/aide/aide.db.gz
+        remote_src: true
+        mode: '0600'
