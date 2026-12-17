@@ -1,5 +1,5 @@
 ---
-- name: Remediar configuración de GRUB y actualizar AIDE
+- name: Remediacion GRUB RHEL9
   hosts: all
   become: true
 
