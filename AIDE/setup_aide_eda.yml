@@ -1,0 +1,112 @@
+---
+- name: Instalar y configurar AIDE con Webhook hacia Ansible EDA en RHEL 9
+  hosts: all
+  become: true
+  vars:
+    eda_webhook_url: "https://eda-aap.apps.cluster-7dlpn.dyn.redhatworkshops.io:5000/endpoint"
+    aide_check_interval: "5min"
+    aide_conf_file: "/etc/aide.conf"
+    watcher_script: "/usr/local/bin/aide_grub_webhook.sh"
+
+  tasks:
+    - name: Instalar paquetes necesarios (aide y curl)
+      ansible.builtin.dnf:
+        name:
+          - aide
+          - curl
+        state: present
+
+    - name: Asegurar reglas específicas de vigilancia para GRUB en /etc/aide.conf
+      ansible.builtin.blockinfile:
+        path: "{{ aide_conf_file }}"
+        marker: "# {mark} ANSIBLE MANAGED BLOCK - GRUB WATCH"
+        block: |
+          # Vigilancia estricta de archivos de arranque (permisos, inodo, enlaces, uid, gid, tamaño, hash sha256)
+          /boot/grub2/grub.cfg p+i+n+u+g+s+b+m+c+sha256
+          /boot/grub p+i+n+u+g+s+b+m+c+sha256
+          /boot/efi/EFI/redhat/grub.cfg p+i+n+u+g+s+b+m+c+sha256
+
+    - name: Verificar si la base de datos de AIDE ya existe
+      ansible.builtin.stat:
+        path: /var/lib/aide/aide.db.gz
+      register: aide_db
+
+    - name: Inicializar la base de datos de AIDE (si no existe)
+      ansible.builtin.command: aide --init
+      when: not aide_db.stat.exists
+
+    - name: Mover la nueva base de datos a la ruta activa
+      ansible.builtin.copy:
+        src: /var/lib/aide/aide.db.new.gz
+        dest: /var/lib/aide/aide.db.gz
+        remote_src: true
+        mode: '0600'
+      when: not aide_db.stat.exists
+
+    - name: Crear script de verificación y envío de Webhook a EDA
+      ansible.builtin.copy:
+        dest: "{{ watcher_script }}"
+        mode: '0750'
+        content: |
+          #!/bin/bash
+          # Ejecutar chequeo de AIDE enfocándose en las rutas de GRUB
+          OUTPUT=$(aide --check --limit /boot/grub 2>&1)
+          EXIT_CODE=$?
+
+          # Códigos de salida de AIDE distintos de 0 indican cambios detectados
+          if [ $EXIT_CODE -ne 0 ]; then
+              HOSTNAME=$(hostname -f)
+              TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+              
+              # Escapar saltos de línea y comillas para JSON válido
+              SAFE_OUTPUT=$(echo "$OUTPUT" | head -n 20 | sed ':a;N;$!ba;s/\n/\\n/g' | sed 's/"/\\"/g')
+
+              PAYLOAD=$(cat <<EOF
+          {
+            "event": "aide_grub_tamper",
+            "host": "${HOSTNAME}",
+            "timestamp": "${TIMESTAMP}",
+            "exit_code": ${EXIT_CODE},
+            "details": "${SAFE_OUTPUT}"
+          }
+          EOF
+          )
+              curl -s -X POST -H "Content-Type: application/json" \
+                -d "$PAYLOAD" "{{ eda_webhook_url }}"
+          fi
+
+    - name: Crear servicio systemd para el watcher de AIDE
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/aide-grub-watch.service
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=Verifica integridad de GRUB con AIDE y notifica a Ansible EDA
+          After=network.target
+
+          [Service]
+          Type=oneshot
+          ExecStart={{ watcher_script }}
+
+    - name: Crear timer systemd para ejecutar la verificación periódicamente
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/aide-grub-watch.timer
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=Ejecuta aide-grub-watch cada {{ aide_check_interval }}
+
+          [Timer]
+          OnBootSec=2min
+          OnUnitActiveSec={{ aide_check_interval }}
+          Unit=aide-grub-watch.service
+
+          [Install]
+          WantedBy=timers.target
+
+    - name: Recargar systemd y habilitar el timer
+      ansible.builtin.systemd:
+        name: aide-grub-watch.timer
+        daemon_reload: true
+        enabled: true
+        state: started
