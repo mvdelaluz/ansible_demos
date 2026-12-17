@@ -3,7 +3,7 @@
   hosts: all
   become: true
   vars:
-    eda_webhook_url: "https://eda-aap.apps.cluster-7dlpn.dyn.redhatworkshops.io:5000/endpoint"
+    eda_webhook_url: "https://aap-aap.apps.cluster-7dlpn.dyn.redhatworkshops.io/eda-event-streams/api/eda/v1/external_event_stream/b4898c2f-2f81-4eb0-8328-45c04ed89135/post/"
     aide_check_interval: "5min"
     aide_conf_file: "/etc/aide.conf"
     watcher_script: "/usr/local/bin/aide_grub_webhook.sh"
