@@ -10,7 +10,10 @@
     - name: Remediar modificación detectada en GRUB
       condition: event.payload.event == "aide_grub_tamper"
       action:
-        run_playbook:
-          name: remediate_grub.yml
-          extra_vars:
-            target_host: "{{ event.payload.host }}"
+        run_job_template:
+          name: "Remediacion GRUB RHEL9"
+          organization: "Default"
+          job_args:
+            limit: "{{ event.payload.host }}"
+            extra_vars:
+              target_host: "{{ event.payload.host }}"
