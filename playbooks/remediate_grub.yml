@@ -1,6 +1,6 @@
 ---
 - name: Remediar configuración de GRUB y actualizar AIDE
-  hosts: "{{ target_host | default('aws_rhel9') }}"
+  hosts: all
   become: true
 
   tasks:
