@@ -55,7 +55,7 @@
 
           # Códigos de salida de AIDE distintos de 0 indican cambios detectados
           if [ $EXIT_CODE -ne 0 ]; then
-              HOSTNAME=$(hostname -f)
+              "host": "{{ inventory_hostname }}",
               TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
               
               # Escapar saltos de línea y comillas para JSON válido
