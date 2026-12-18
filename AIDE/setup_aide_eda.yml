@@ -4,6 +4,7 @@
   become: true
   vars:
     eda_webhook_url: "https://aap-aap.apps.cluster-7dlpn.dyn.redhatworkshops.io/eda-event-streams/api/eda/v1/external_event_stream/b4898c2f-2f81-4eb0-8328-45c04ed89135/post/"
+    eda_webhook_token: "924712550add361b8e6dbbda77a06134"
     aide_check_interval: "5min"
     aide_conf_file: "/etc/aide.conf"
     watcher_script: "/usr/local/bin/aide_grub_webhook.sh"
@@ -49,30 +50,30 @@
         mode: '0750'
         content: |
           #!/bin/bash
-          # Ejecutar chequeo de AIDE enfocándose en las rutas de GRUB
-          OUTPUT=$(aide --check --limit /boot/grub 2>&1)
+          # Ejecutar chequeo de AIDE enfocándose en /boot/grub y /boot/efi/EFI/redhat/grub.cfg
+          OUTPUT=$(aide --check --limit '^/boot/(grub|efi/EFI/redhat/grub\.cfg)' 2>&1)
           EXIT_CODE=$?
 
           # Códigos de salida de AIDE distintos de 0 indican cambios detectados
           if [ $EXIT_CODE -ne 0 ]; then
-              "host": "{{ inventory_hostname }}",
               TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-              
-              # Escapar saltos de línea y comillas para JSON válido
-              SAFE_OUTPUT=$(echo "$OUTPUT" | head -n 20 | sed ':a;N;$!ba;s/\n/\\n/g' | sed 's/"/\\"/g')
 
-              PAYLOAD=$(cat <<EOF
-          {
-            "event": "aide_grub_tamper",
-            "host": "${HOSTNAME}",
-            "timestamp": "${TIMESTAMP}",
-            "exit_code": ${EXIT_CODE},
-            "details": "${SAFE_OUTPUT}"
-          }
-          EOF
-          )
-              curl -s -X POST -H "Content-Type: application/json" \
-                -d "$PAYLOAD" "{{ eda_webhook_url }}"
+              PAYLOAD=$(OUTPUT="$OUTPUT" TIMESTAMP="$TIMESTAMP" EXIT_CODE="$EXIT_CODE" python3 -c '
+          import json, os
+          print(json.dumps({
+              "event": "aide_grub_tamper",
+              "host": "{{ inventory_hostname }}",
+              "timestamp": os.environ["TIMESTAMP"],
+              "exit_code": int(os.environ["EXIT_CODE"]),
+              "details": "\n".join(os.environ["OUTPUT"].splitlines()[:20])
+          }))
+          ')
+
+              curl -k -s -X POST \
+                -H "Content-Type: application/json" \
+                -H "Authorization: Bearer {{ eda_webhook_token }}" \
+                -d "$PAYLOAD" \
+                "{{ eda_webhook_url }}"
           fi
 
     - name: Crear servicio systemd para el watcher de AIDE
