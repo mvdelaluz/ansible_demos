@@ -1,0 +1,134 @@
+---
+- name: Instalar y configurar AIDE unificado para GRUB y PASSWD con Webhook hacia EDA en RHEL 9
+  hosts: all
+  become: true
+  vars:
+    eda_webhook_url: "https://aap-aap.apps.cluster-7dlpn.dyn.redhatworkshops.io/eda-event-streams/api/eda/v1/external_event_stream/b4898c2f-2f81-4eb0-8328-45c04ed89135/post/"
+    eda_webhook_token: "924712550add361b8e6dbbda77a06134"
+    aide_check_interval: "3min"
+    aide_conf_file: "/etc/aide.conf"
+    watcher_script: "/usr/local/bin/aide_security_watcher.sh"
+
+  tasks:
+    - name: Instalar paquetes necesarios (aide, curl y python3)
+      ansible.builtin.dnf:
+        name:
+          - aide
+          - curl
+          - python3
+        state: present
+
+    - name: Configurar reglas de vigilancia en /etc/aide.conf para GRUB y cuentas locales
+      ansible.builtin.blockinfile:
+        path: "{{ aide_conf_file }}"
+        marker: "# {mark} ANSIBLE MANAGED BLOCK - CRITICAL INTEGRITY WATCH"
+        block: |
+          # Reglas de vigilancia para arranque (GRUB)
+          /boot/grub2/grub.cfg$ p+i+n+u+g+s+b+m+c+sha256
+          /boot/grub$           p+i+n+u+g+s+b+m+c+sha256
+          /boot/efi/EFI/redhat/grub.cfg$ p+i+n+u+g+s+b+m+c+sha256
+
+          # Reglas de vigilancia para cuentas y credenciales locales
+          /etc/passwd$ p+i+n+u+g+s+b+m+c+sha256
+          /etc/shadow$ p+i+n+u+g+s+b+m+c+sha256
+          /etc/group$  p+i+n+u+g+s+b+m+c+sha256
+
+    - name: Verificar si la base de datos de AIDE ya existe
+      ansible.builtin.stat:
+        path: /var/lib/aide/aide.db.gz
+      register: aide_db
+
+    - name: Inicializar la base de datos de AIDE (si no existe)
+      ansible.builtin.command: aide --init
+      when: not aide_db.stat.exists
+
+    - name: Mover la nueva base de datos a la ruta activa
+      ansible.builtin.copy:
+        src: /var/lib/aide/aide.db.new.gz
+        dest: /var/lib/aide/aide.db.gz
+        remote_src: true
+        mode: '0600'
+      when: not aide_db.stat.exists
+
+    - name: Crear script unificado de verificación y emisión de eventos a EDA
+      ansible.builtin.copy:
+        dest: "{{ watcher_script }}"
+        mode: '0750'
+        content: |
+          #!/bin/bash
+          # Evaluar en un solo escaneo los paths de GRUB y de identidades locales
+          LIMIT_REGEX='^(/boot/(grub|efi/EFI/redhat/grub\.cfg)|/etc/(passwd|shadow|group))$'
+          OUTPUT=$(aide --check --limit "$LIMIT_REGEX" 2>&1)
+          EXIT_CODE=$?
+
+          if [ $EXIT_CODE -ne 0 ]; then
+              TIMESTAMP=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+              PAYLOAD=$(OUTPUT="$OUTPUT" TIMESTAMP="$TIMESTAMP" EXIT_CODE="$EXIT_CODE" python3 -c '
+          import json, os
+
+          raw_output = os.environ.get("OUTPUT", "")
+          detected_categories = []
+
+          # Identificar la categoría afectada para facilitar la regla en EDA
+          if "/boot/" in raw_output:
+              detected_categories.append("grub")
+          if "/etc/" in raw_output:
+              detected_categories.append("credentials")
+
+          event_type = "aide_integrity_tamper"
+          if len(detected_categories) == 1:
+              event_type = f"aide_{detected_categories[0]}_tamper"
+
+          print(json.dumps({
+              "event": event_type,
+              "categories": detected_categories,
+              "host": "{{ inventory_hostname }}",
+              "timestamp": os.environ["TIMESTAMP"],
+              "exit_code": int(os.environ["EXIT_CODE"]),
+              "details": "\n".join(raw_output.splitlines()[:30])
+          }))
+          ')
+
+              curl -k -s -X POST \
+                -H "Content-Type: application/json" \
+                -H "Authorization: Bearer {{ eda_webhook_token }}" \
+                -d "$PAYLOAD" \
+                "{{ eda_webhook_url }}"
+          fi
+
+    - name: Crear servicio systemd para el monitor unificado
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/aide-integrity-watch.service
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=Verifica integridad de GRUB y PASSWD con AIDE y notifica a Ansible EDA
+          After=network.target
+
+          [Service]
+          Type=oneshot
+          ExecStart={{ watcher_script }}
+
+    - name: Crear timer systemd para el monitor unificado
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/aide-integrity-watch.timer
+        mode: '0644'
+        content: |
+          [Unit]
+          Description=Ejecuta aide-integrity-watch periodicamente
+
+          [Timer]
+          OnBootSec=1min
+          OnUnitActiveSec={{ aide_check_interval }}
+          Unit=aide-integrity-watch.service
+
+          [Install]
+          WantedBy=timers.target
+
+    - name: Habilitar y arrancar el timer unificado
+      ansible.builtin.systemd:
+        name: aide-integrity-watch.timer
+        daemon_reload: true
+        enabled: true
+        state: started
