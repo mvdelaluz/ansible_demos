@@ -1,29 +1,34 @@
 ---
-- name: Escuchar alertas de integridad AIDE en GRUB vía Event Stream
+- name: Escuchar eventos de AIDE para GRUB y PASSWD
   hosts: all
   sources:
     - ansible.eda.webhook:
         host: 0.0.0.0
         port: 5000
-      filters:
-        - ansible.eda.json_filter:
-            exclude_keys: []
 
   rules:
-    - name: Remediar modificación detectada en GRUB
-      condition: event.payload.event == "aide_grub_tamper"
-      action:
-        run_job_template:
-          name: "Remediacion GRUB RHEL9"
-          organization: "Default"
-          job_args:
-            limit: "{{ event.payload.host }}"
-            extra_vars:
-              target_host: "{{ event.payload.host }}"
-
-    - name: Reaccionar ante manipulacion de Passwd Credenciales
-      condition: event.payload.event == "aide_credentials_tamper"
+    # -------------------------------------------------------------
+    # Regla para cambios en /etc/passwd o credenciales
+    # -------------------------------------------------------------
+    - name: Coincidencia de alteración en passwd / credenciales
+      condition: >
+        event.payload.event in ["aide_passwd_tamper", "aide_credentials_tamper"] or
+        (event.payload.body is defined and event.payload.body.event in ["aide_passwd_tamper", "aide_credentials_tamper"]) or
+        "passwd" in event.payload.details or
+        (event.payload.body is defined and "passwd" in event.payload.body.details)
       action:
         run_job_template:
           name: "Auditar y remediar usuarios locales"
+          organization: "Default"
+
+    # -------------------------------------------------------------
+    # Regla para cambios en GRUB / arranque
+    # -------------------------------------------------------------
+    - name: Coincidencia de alteración en GRUB
+      condition: >
+        event.payload.event == "aide_grub_tamper" or
+        (event.payload.body is defined and event.payload.body.event == "aide_grub_tamper")
+      action:
+        run_job_template:
+          name: "Remediar arranque y restaurar GRUB"
           organization: "Default"
