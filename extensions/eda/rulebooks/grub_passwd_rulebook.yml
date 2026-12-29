@@ -1,24 +1,32 @@
 ---
-- name: Responder a incidentes de integridad de AIDE
+- name: Escuchar alertas de integridad AIDE en GRUB vía Event Stream
   hosts: all
   sources:
     - ansible.eda.webhook:
         host: 0.0.0.0
         port: 5000
+      filters:
+        - ansible.eda.json_filter:
+            exclude_keys: []
+
   rules:
-    - name: Reaccionar ante manipulacion de GRUB
+    - name: Remediar modificación detectada en GRUB
       condition: event.payload.event == "aide_grub_tamper"
       action:
         run_job_template:
-          name: "Remediar arranque y restaurar GRUB"
+          name: "Remediacion GRUB RHEL9"
           organization: "Default"
-
+          job_args:
+            limit: "{{ event.payload.host }}"
+            extra_vars:
+              target_host: "{{ event.payload.host }}"
+    
     - name: Reaccionar ante manipulacion de Passwd / Credenciales
-      condition: event.payload.event == "aide_credentials_tamper"
-      action:
-        run_job_template:
-          name: "Auditar y remediar usuarios locales"
-          organization: "Default"
+          condition: event.payload.event == "aide_credentials_tamper"
+          action:
+            run_job_template:
+              name: "Auditar y remediar usuarios locales"
+              organization: "Default"
 
     - name: Reaccionar ante compromiso multiple
       condition: event.payload.event == "aide_integrity_tamper"
