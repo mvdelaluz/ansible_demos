@@ -21,7 +21,7 @@
             extra_vars:
               target_host: "{{ event.payload.host }}"
 
-    - name: Reaccionar ante manipulacion de Passwd / Credenciales
+    - name: Reaccionar ante manipulacion de Passwd Credenciales
           condition: event.payload.event == "aide_credentials_tamper"
           action:
             run_job_template:
