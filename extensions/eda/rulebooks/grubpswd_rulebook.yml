@@ -20,17 +20,3 @@
             limit: "{{ event.payload.host }}"
             extra_vars:
               target_host: "{{ event.payload.host }}"
-    
-    - name: Reaccionar ante manipulacion de Passwd / Credenciales
-          condition: event.payload.event == "aide_credentials_tamper"
-          action:
-            run_job_template:
-              name: "Auditar y remediar usuarios locales"
-              organization: "Default"
-
-    - name: Reaccionar ante compromiso multiple
-      condition: event.payload.event == "aide_integrity_tamper"
-      action:
-        run_job_template:
-          name: "Aislamiento de seguridad y remediacion total"
-          organization: "Default"
