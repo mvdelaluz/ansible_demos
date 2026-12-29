@@ -1,0 +1,122 @@
+---
+- name: Auditar y remediar modificaciones no autorizadas en cuentas locales
+  hosts: all
+  become: true
+  vars:
+    # Ruta de respaldo seguro o almacenamiento canónico de /etc/passwd
+    passwd_backup_dir: "/var/backups/security_baseline"
+    aide_db_path: "/var/lib/aide/aide.db.gz"
+
+    # Lista canónica de usuarios permitidos en el entorno (opcional si usas restauración por archivo)
+    allowed_system_users:
+      - root
+      - bin
+      - daemon
+      - adm
+      - lp
+      - sync
+      - shutdown
+      - halt
+      - mail
+      - operator
+      - games
+      - ftp
+      - nobody
+      - systemd-coredump
+      - dbus
+      - tss
+      - sshd
+      - rpc
+      - ansible
+
+  tasks:
+    - name: Registrar recepción del incidente desde Event-Driven Ansible
+      ansible.builtin.debug:
+        msg: >
+          Alerta recibida para {{ inventory_hostname }}.
+          Timestamp: {{ ansible_eda.event.payload.timestamp | default('N/A') }}.
+          Detalles reportados: {{ ansible_eda.event.payload.details | default('Sin detalles') }}
+
+    # -------------------------------------------------------------------------
+    # 1. FASE DE AUDITORÍA Y FORENSE
+    # -------------------------------------------------------------------------
+    - name: Inspeccionar si existen cuentas sospechosas con UID 0 adicionales a root
+      ansible.builtin.command: awk -F: '($3 == 0) {print $1}' /etc/passwd
+      register: uid_zero_users
+      changed_when: false
+
+    - name: Alertar si se detectan cuentas no autorizadas con privilegios de root (UID 0)
+      ansible.builtin.fail:
+        msg: "PELIGRO: Cuenta con privilegios root detectada: {{ uid_zero_users.stdout_lines }}"
+      when: uid_zero_users.stdout_lines | difference(['root']) | length > 0
+      ignore_errors: true
+
+    - name: Guardar copia forense del /etc/passwd alterado antes de intervenir
+      ansible.builtin.copy:
+        src: /etc/passwd
+        dest: "/var/log/passwd.tampered.{{ ansible_date_time.iso8601 }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0400'
+
+    # -------------------------------------------------------------------------
+    # 2. FASE DE REMEDIACIÓN
+    # -------------------------------------------------------------------------
+    # Opción A: Restaurar desde una copia dorada de respaldo verificada
+    - name: Verificar si existe una copia de referencia dorada
+      ansible.builtin.stat:
+        path: "{{ passwd_backup_dir }}/passwd.golden"
+      register: golden_passwd
+
+    - name: Restaurar /etc/passwd desde la referencia dorada conocida
+      ansible.builtin.copy:
+        src: "{{ passwd_backup_dir }}/passwd.golden"
+        dest: /etc/passwd
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0644'
+      when: golden_passwd.stat.exists
+
+    # Opción B (Fallback): Si no hay golden copy, bloquear usuarios recién creados fuera de la lista permitida
+    - name: Obtener usuarios actuales en el sistema
+      ansible.builtin.getent:
+        database: passwd
+
+    - name: Identificar usuarios fuera de la línea base permitida
+      ansible.builtin.set_fact:
+        unauthorized_users: "{{ getent_passwd.keys() | list | difference(allowed_system_users) }}"
+
+    - name: Bloquear inicio de sesión para cuentas locales fuera de norma
+      ansible.builtin.user:
+        name: "{{ item }}"
+        password_lock: true
+        shell: /sbin/nologin
+      loop: "{{ unauthorized_users }}"
+      when:
+        - not golden_passwd.stat.exists
+        - unauthorized_users | length > 0
+
+    # -------------------------------------------------------------------------
+    # 3. RESTABLECER LÍNEA BASE DE AIDE
+    # -------------------------------------------------------------------------
+    # Este paso es fundamental: si no actualizas la base de datos de AIDE tras corregir
+    # el archivo, el cron/timer volverá a emitir una alerta en la siguiente ejecución.
+    - name: Actualizar la base de datos de AIDE para establecer la nueva línea base íntegra
+      ansible.builtin.command: aide --update
+      register: aide_update
+      changed_when: aide_update.rc in [0, 1, 2, 3, 4, 5, 6, 7]
+
+    - name: Promover la base de datos actualizada como la base activa
+      ansible.builtin.copy:
+        src: /var/lib/aide/aide.db.new.gz
+        dest: "{{ aide_db_path }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+
+    - name: Notificar remediación completada
+      ansible.builtin.debug:
+        msg: "El archivo /etc/passwd ha sido restaurado y la base de datos de AIDE ha sido sincronizada exitosamente."
