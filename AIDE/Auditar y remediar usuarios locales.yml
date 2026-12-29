@@ -1,5 +1,5 @@
 ---
-- name: Auditar y remediar modificaciones no autorizadas en cuentas locales
+- name: Auditar y remediar usuarios locales
   hosts: all
   become: true
   vars:
