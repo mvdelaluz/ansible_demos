@@ -32,6 +32,27 @@
           /etc/passwd$ p+i+n+u+g+s+b+m+c+sha256
           /etc/shadow$ p+i+n+u+g+s+b+m+c+sha256
           /etc/group$  p+i+n+u+g+s+b+m+c+sha256
+        # Variable a definir en 'vars:'
+    
+    
+    # Crear el backuo de passwd_backup_dir: "/var/backups/security_baseline"
+    - name: Crear directorio seguro para la copia de referencia dorada
+      ansible.builtin.file:
+        path: "{{ passwd_backup_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0700' # Solo accesible por root
+
+    - name: Generar copia de referencia dorada de /etc/passwd (si no existe)
+      ansible.builtin.copy:
+        src: /etc/passwd
+        dest: "{{ passwd_backup_dir }}/passwd.golden"
+        remote_src: true
+        owner: root
+        group: root
+        mode: '0600'
+        force: false # Previene sobreescribir la copia si ya fue creada con anterioridad
 
     - name: Verificar si la base de datos de AIDE ya existe
       ansible.builtin.stat:
