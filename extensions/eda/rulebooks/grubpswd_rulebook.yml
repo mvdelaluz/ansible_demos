@@ -1,5 +1,5 @@
 ---
-- name: Escuchar eventos de AIDE para GRUB y PASSWD
+- name: Escuchar alertas de AIDE desde Event Stream
   hosts: all
   sources:
     - ansible.eda.webhook:
@@ -7,28 +7,31 @@
         port: 5000
 
   rules:
-    # -------------------------------------------------------------
-    # Regla para cambios en /etc/passwd o credenciales
-    # -------------------------------------------------------------
-    - name: Coincidencia de alteración en passwd / credenciales
+    - name: Detectar cambios en Passwd o Credenciales
       condition: >
-        event.payload.event in ["aide_passwd_tamper", "aide_credentials_tamper"] or
-        (event.payload.body is defined and event.payload.body.event in ["aide_passwd_tamper", "aide_credentials_tamper"]) or
-        "passwd" in event.payload.details or
-        (event.payload.body is defined and "passwd" in event.payload.body.details)
+        (event.event is defined and event.event in ["aide_passwd_tamper", "aide_credentials_tamper", "aide_integrity_tamper"]) or
+        (event.payload is defined and event.payload.event is defined and event.payload.event in ["aide_passwd_tamper", "aide_credentials_tamper", "aide_integrity_tamper"]) or
+        (event.details is defined and "/etc/passwd" in event.details) or
+        (event.payload is defined and event.payload.details is defined and "/etc/passwd" in event.payload.details)
       action:
         run_job_template:
           name: "Auditar y remediar usuarios locales"
           organization: "Default"
 
-    # -------------------------------------------------------------
-    # Regla para cambios en GRUB / arranque
-    # -------------------------------------------------------------
-    - name: Coincidencia de alteración en GRUB
+    - name: Detectar cambios en GRUB
       condition: >
-        event.payload.event == "aide_grub_tamper" or
-        (event.payload.body is defined and event.payload.body.event == "aide_grub_tamper")
+        (event.event is defined and event.event == "aide_grub_tamper") or
+        (event.payload is defined and event.payload.event is defined and event.payload.event == "aide_grub_tamper") or
+        (event.details is defined and "/boot/" in event.details) or
+        (event.payload is defined and event.payload.details is defined and "/boot/" in event.payload.details)
       action:
         run_job_template:
           name: "Remediar arranque y restaurar GRUB"
           organization: "Default"
+
+    # Regla comodín de depuración: si llega cualquier otro evento que no coincidió, imprime su estructura exacta
+    - name: Evento no clasificado (Debug)
+      condition: event.meta is defined
+      action:
+        debug:
+          msg: "Evento recibido no coincidió con reglas específicas: {{ event }}"
