@@ -8,6 +8,7 @@
     aide_check_interval: "3min"
     aide_conf_file: "/etc/aide.conf"
     watcher_script: "/usr/local/bin/aide_security_watcher.sh"
+    passwd_backup_dir: "/var/backups/security_baseline"
 
   tasks:
     - name: Instalar paquetes necesarios (aide, curl y python3)
